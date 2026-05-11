@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>페트병을 구해줘</title>
+
+<style>
+*{
+  margin:0;
+  padding:0;
+  box-sizing:border-box;
+}
+
+body{
+  width:100vw;
+  height:100vh;
+  overflow:hidden;
+  font-family:Arial, sans-serif;
+}
+
+.screen{
+  position:relative;
+  width:100vw;
+  height:100vh;
+  overflow:hidden;
+  background-size:cover;
+  background-position:center;
+  display:none;
+}
+
+.active{
+  display:block;
+}
+
+#startScreen{
+  background-image:url("1.png");
+}
+
+#gameScreen{
+  background-image:url("2.png");
+}
+
+#resultScreen{
+  background-image:url("3.png");
+}
+
+#startBtn,
+#restartBtn{
+  position:absolute;
+  bottom:8%;
+  left:50%;
+  transform:translateX(-50%);
+  padding:22px 55px;
+  font-size:36px;
+  font-weight:bold;
+  border:none;
+  border-radius:40px;
+  background:#2f9e44;
+  color:white;
+  cursor:pointer;
+  box-shadow:0 8px 0 #1b6b31;
+  z-index:50;
+}
+
+#scoreBox,
+#timeBox{
+  position:absolute;
+  top:20px;
+  background:white;
+  padding:15px 25px;
+  border-radius:20px;
+  font-size:32px;
+  font-weight:bold;
+  color:#2f7d32;
+  z-index:20;
+}
+
+#scoreBox{
+  left:20px;
+}
+
+#timeBox{
+  right:270px;
+}
+
+.item{
+  position:absolute;
+  top:-100px;
+  font-size:80px;
+  animation-name:fall;
+  animation-timing-function:linear;
+  user-select:none;
+  z-index:5;
+}
+
+@keyframes fall{
+  from{ top:-100px; }
+  to{ top:110vh; }
+}
+
+#message{
+  position:absolute;
+  top:40%;
+  left:50%;
+  transform:translate(-50%, -50%);
+  background:white;
+  padding:25px 45px;
+  border-radius:30px;
+  font-size:55px;
+  font-weight:bold;
+  color:#ff7b00;
+  display:none;
+  z-index:30;
+}
+
+#webcam{
+  position:absolute;
+  right:20px;
+  top:20px;
+  width:220px;
+  height:160px;
+  border-radius:20px;
+  object-fit:cover;
+  transform:scaleX(-1);
+  opacity:0.8;
+  z-index:15;
+}
+
+#handPointer{
+  position:absolute;
+  font-size:60px;
+  z-index:50;
+  pointer-events:none;
+  display:none;
+  transform:translate(-50%, -50%);
+}
+
+#resultBox{
+  position:absolute;
+  top:38%;
+  left:50%;
+  transform:translate(-50%, -50%);
+  background:rgba(255,255,255,0.95);
+  padding:35px 60px;
+  border-radius:35px;
+  text-align:center;
+  font-size:42px;
+  font-weight:bold;
+  color:#2f7d32;
+  z-index:40;
+}
+
+#finalScore{
+  font-size:70px;
+  color:#ff7b00;
+}
+
+.flyToBasket{
+  transition: left 0.7s ease, top 0.7s ease, transform 0.7s ease, opacity 0.7s ease;
+  z-index:300;
+}
+</style>
+</head>
+
+<body>
+
+<div id="startScreen" class="screen active">
+  <button id="startBtn">시작하기</button>
+</div>
+
+<div id="gameScreen" class="screen">
+  <video id="webcam" autoplay playsinline muted></video>
+
+  <div id="scoreBox">페트병 : <span id="score">0</span>개</div>
+  <div id="timeBox">경과시간 : <span id="elapsedTime">0</span>초 / 30초</div>
+
+  <div id="message">참 잘했어요!</div>
+  <div id="handPointer">🖐️</div>
+</div>
+
+<div id="resultScreen" class="screen">
+  <div id="resultBox">
+    찾은 페트병 수<br>
+    <span id="finalScore">0</span>개
+  </div>
+
+  <button id="restartBtn">게임 다시시작하기</button>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+
+<script>
+const startScreen = document.getElementById("startScreen");
+const gameScreen = document.getElementById("gameScreen");
+const resultScreen = document.getElementById("resultScreen");
+
+const startBtn = document.getElementById("startBtn");
+const restartBtn = document.getElementById("restartBtn");
+
+const webcam = document.getElementById("webcam");
+const scoreText = document.getElementById("score");
+const elapsedTimeText = document.getElementById("elapsedTime");
+const finalScore = document.getElementById("finalScore");
+
+const message = document.getElementById("message");
+const handPointer = document.getElementById("handPointer");
+
+let score = 0;
+let elapsedTime = 0;
+let gameInterval;
+let timeInterval;
+let canCatch = true;
+let gamePlaying = false;
+let cameraStarted = false;
+
+const LIMIT_TIME = 30;
+
+const items = [
+  { image:"11.png", type:"pet" },     // 페트병
+  { image:"22.png", type:"milk" },    // 우유팩
+  { image:"33.png", type:"drink" },   // 요구르트병
+  { image:"55.png", type:"snack" }    // 과자상자
+];
+
+startBtn.addEventListener("click", async ()=>{
+  startScreen.classList.remove("active");
+  gameScreen.classList.add("active");
+
+  if(!cameraStarted){
+    await startHandTracking();
+    cameraStarted = true;
+  }
+
+  startGame();
+});
+
+restartBtn.addEventListener("click", ()=>{
+  resultScreen.classList.remove("active");
+  gameScreen.classList.add("active");
+  startGame();
+});
+
+function startGame(){
+  score = 0;
+  elapsedTime = 0;
+  gamePlaying = true;
+  canCatch = true;
+
+  scoreText.innerText = score;
+  elapsedTimeText.innerText = elapsedTime;
+
+  document.querySelectorAll(".item").forEach(item => item.remove());
+
+  clearInterval(gameInterval);
+  clearInterval(timeInterval);
+
+  gameInterval = setInterval(createItem, 900);
+
+  timeInterval = setInterval(()=>{
+    elapsedTime++;
+    elapsedTimeText.innerText = elapsedTime;
+
+    if(elapsedTime >= LIMIT_TIME){
+      endGame();
+    }
+  }, 1000);
+}
+
+function endGame(){
+  gamePlaying = false;
+
+  clearInterval(gameInterval);
+  clearInterval(timeInterval);
+
+  document.querySelectorAll(".item").forEach(item => item.remove());
+
+  handPointer.style.display = "none";
+  finalScore.innerText = score;
+
+  gameScreen.classList.remove("active");
+  resultScreen.classList.add("active");
+
+  speak("게임이 끝났어요. 찾은 페트병은 " + score + "개입니다.");
+}
+
+function createItem(){
+
+  if(!gamePlaying) return;
+
+  const data = items[Math.floor(Math.random() * items.length)];
+
+  const item = document.createElement("img");
+
+  item.className = "item";
+
+  item.src = data.image;
+
+  item.dataset.type = data.type;
+
+  item.style.left = Math.random() * 85 + "vw";
+
+  item.style.animationDuration = (Math.random() * 3 + 4) + "s";
+
+  gameScreen.appendChild(item);
+
+  item.addEventListener("click", ()=>{
+    catchItem(item);
+  });
+
+  setTimeout(()=>{
+    if(item.parentNode){
+      item.remove();
+    }
+  },7000);
+}
+function catchItem(item){
+  if(!gamePlaying) return;
+  if(!item || !item.parentNode) return;
+
+  if(item.dataset.type === "pet"){
+    score++;
+    scoreText.innerText = score;
+    showMessage();
+    speak("참 잘했어요");
+
+   flyToBasket(item);
+
+  }else{
+    speak("페트병을 찾아보세요");
+  }
+
+  item.remove();
+}
+
+function showMessage(){
+  message.style.display = "block";
+
+  setTimeout(()=>{
+    message.style.display = "none";
+  }, 1000);
+}
+
+function speak(text){
+  speechSynthesis.cancel();
+
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = "ko-KR";
+  utter.rate = 0.9;
+
+  speechSynthesis.speak(utter);
+}
+
+async function startHandTracking(){
+  const hands = new Hands({
+    locateFile:(file)=>{
+      return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+    }
+  });
+
+  hands.setOptions({
+    maxNumHands:1,
+    modelComplexity:1,
+    minDetectionConfidence:0.7,
+    minTrackingConfidence:0.7
+  });
+
+  hands.onResults(results=>{
+    if(!gamePlaying) return;
+
+    if(!results.multiHandLandmarks || results.multiHandLandmarks.length === 0){
+      handPointer.style.display = "none";
+      return;
+    }
+
+    const landmarks = results.multiHandLandmarks[0];
+
+    const palm = landmarks[9];
+
+    const x = (1 - palm.x) * window.innerWidth;
+    const y = palm.y * window.innerHeight;
+
+    handPointer.style.display = "block";
+    handPointer.style.left = x + "px";
+    handPointer.style.top = y + "px";
+
+    checkTouch(x, y);
+  });
+
+  const camera = new Camera(webcam,{
+    onFrame: async ()=>{
+      await hands.send({ image:webcam });
+    },
+    width:640,
+    height:480
+  });
+
+  camera.start();
+}
+
+function checkTouch(x, y){
+  if(!canCatch || !gamePlaying) return;
+
+  const itemList = document.querySelectorAll(".item");
+
+  itemList.forEach(item=>{
+    const rect = item.getBoundingClientRect();
+
+    const touch =
+      x >= rect.left &&
+      x <= rect.right &&
+      y >= rect.top &&
+      y <= rect.bottom;
+
+    if(touch){
+      canCatch = false;
+      catchItem(item);
+
+      setTimeout(()=>{
+        canCatch = true;
+      }, 500);
+    }
+  });
+}
+
+function flyToBasket(item){
+
+  const basketX = window.innerWidth * 0.78;
+  const basketY = window.innerHeight * 0.72;
+
+  const rect = item.getBoundingClientRect();
+
+  item.classList.add("flyToBasket");
+
+  item.style.animation = "none";
+  item.style.left = rect.left + "px";
+  item.style.top = rect.top + "px";
+
+  setTimeout(()=>{
+    item.style.left = basketX + "px";
+    item.style.top = basketY + "px";
+    item.style.transform = "scale(0.35) rotate(25deg)";
+    item.style.opacity = "0.9";
+  },30);
+
+  setTimeout(()=>{
+    item.remove();
+  },800);
+}
+</script>
+
+</body>
+</html>
